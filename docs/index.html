@@ -281,11 +281,12 @@ junction thread research <span class="k">"What about the downside risk?"</span><
     x.fillStyle = color || '#e8eef7';
     x.fillText(text, 256, 64);
     var tex = new THREE.CanvasTexture(c);
-    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false}));
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, depthTest:false}));
+    sp.renderOrder = 20;
     sp.scale.set(scale * 4, scale, 1);
     return sp;
   }
-  function node(pos, r, color, name, labelScale){
+  function node(pos, r, color, name, labelScale, labelSide){
     var g = new THREE.Group();
     var m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 28),
       new THREE.MeshStandardMaterial({color:0x0e1626, emissive:color, emissiveIntensity:0.55, roughness:0.35, metalness:0.4}));
@@ -293,7 +294,9 @@ junction thread research <span class="k">"What about the downside risk?"</span><
     var halo = new THREE.Mesh(new THREE.SphereGeometry(r * 1.55, 28, 28),
       new THREE.MeshBasicMaterial({color:color, transparent:true, opacity:0.10, depthWrite:false}));
     g.add(halo);
-    if(name){ var l = label(name, labelScale || 0.55); l.position.y = r + 0.62; g.add(l); }
+    if(name){ var l = label(name, labelScale || 0.55);
+      if(labelSide === 'left'){ l.position.set(-1.55, 0, 0); } else { l.position.y = r + 0.62; }
+      g.add(l); }
     g.position.copy(pos);
     group.add(g);
     return g;
@@ -317,7 +320,7 @@ junction thread research <span class="k">"What about the downside risk?"</span><
     var z = Math.sin(t * Math.PI) * 1.6 - 0.8;     // gentle arc in depth
     var p = new THREE.Vector3(7.2, y, z);
     provPos.push(p);
-    node(p, 0.34, CYAN, name, 0.42);
+    node(p, 0.30, CYAN, name, 0.42, 'left');
   });
 
   var lineMat = new THREE.LineBasicMaterial({color:CYAN, transparent:true, opacity:0.28});
@@ -358,6 +361,13 @@ junction thread research <span class="k">"What about the downside risk?"</span><
     var w = host.clientWidth, h = host.clientHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // Fit the whole switchboard (agent at -7.2, providers at +7.2, labels included)
+    // on any screen — portrait phones need the camera much further back.
+    var halfW = 9.6, halfH = 6.6;
+    var tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    var dist = Math.max(halfH / tanV, halfW / (tanV * camera.aspect)) * 1.04;
+    camera.position.set(0, 2.2, dist);
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
   }
   resize();
