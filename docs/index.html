@@ -55,6 +55,17 @@
   .wire{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center;font-size:13px;font-weight:600}
   .wire span{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
   .arrow{color:var(--cyan);font-size:22px;text-align:center}
+  /* 3D flow diagram */
+  .flow3d{position:relative;height:440px;border:1px solid var(--line);border-radius:var(--radius);
+    background:radial-gradient(700px 320px at 50% 40%,rgba(34,211,238,.08),transparent 65%),#05080f;
+    overflow:hidden;margin:6px 0 16px;cursor:grab}
+  .flow3d:active{cursor:grabbing}
+  .flow3d canvas{display:block;width:100%;height:100%}
+  .flow3d .hint{position:absolute;left:14px;bottom:10px;font-size:12px;color:var(--muted);pointer-events:none}
+  .flow3d .legend{position:absolute;right:14px;bottom:10px;font-size:12px;color:var(--muted);pointer-events:none;text-align:right}
+  .flow3d .legend b{font-weight:700}
+  .dot-q{color:var(--cyan)} .dot-a{color:var(--good)}
+  @media (max-width:760px){.flow3d{height:340px}}
   pre{background:#05080f;border:1px solid var(--line);border-radius:var(--radius);padding:20px;overflow-x:auto;
     font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.55;color:#c9d8ee}
   pre .c{color:#5b6f8f}
@@ -108,12 +119,16 @@
     <p class="lede">One CLI, one registry. Providers are pluggable switches — each ships
     registered and keyless, and only needs its API key at call time. Any other
     OpenAI-compatible API can be added and addressed as <code>provider::model</code>.</p>
-    <div class="board">
+    <div class="flow3d" id="flow3d" aria-label="Animated 3D diagram: questions flow from an agent through LLM Junction to eleven model providers, and answers flow back.">
+      <div class="hint">Drag to orbit &middot; questions flow out, answers flow back</div>
+      <div class="legend"><b class="dot-q">&#9679;</b> question &nbsp;<b class="dot-a">&#9679;</b> answer</div>
+    </div>
+    <div class="board" id="board-fallback">
       <div class="node"><b>Agent or system</b><span>no direct access to other LLMs</span></div>
       <div class="arrow">&#8594;</div>
       <div class="node core"><b>LLM Junction</b><span>junction CLI &middot; provider registry</span></div>
     </div>
-    <div class="arrow" style="margin:8px 0">&#8595;</div>
+    <div class="arrow" id="board-arrow" style="margin:8px 0">&#8595;</div>
     <div class="wires">
       <div class="wire">OpenRouter<span>300+ models</span></div>
       <div class="wire">Google AI Studio<span>Gemini &middot; Gemma</span></div>
@@ -234,5 +249,161 @@ junction thread research <span class="k">"What about the downside risk?"</span><
   </div>
 </footer>
 
+<script src="vendor/three.min.js"></script>
+<script>
+(function(){
+  var host = document.getElementById('flow3d');
+  if(!host || typeof THREE === 'undefined') return;
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(46, 2, 0.1, 100);
+  camera.position.set(0, 2.2, 17);
+  camera.lookAt(0, 0, 0);
+
+  var renderer;
+  try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:true}); }
+  catch(e){ return; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  host.insertBefore(renderer.domElement, host.firstChild);
+
+  var CYAN = 0x22d3ee, GREEN = 0x34d399, DIM = 0x1c2a44;
+  var group = new THREE.Group();
+  scene.add(group);
+  scene.add(new THREE.AmbientLight(0x8899bb, 1.2));
+  var key = new THREE.PointLight(CYAN, 60, 60); key.position.set(0, 6, 8); scene.add(key);
+
+  function label(text, scale, color){
+    var c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    var x = c.getContext('2d');
+    x.font = '700 52px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = color || '#e8eef7';
+    x.fillText(text, 256, 64);
+    var tex = new THREE.CanvasTexture(c);
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false}));
+    sp.scale.set(scale * 4, scale, 1);
+    return sp;
+  }
+  function node(pos, r, color, name, labelScale){
+    var g = new THREE.Group();
+    var m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 28),
+      new THREE.MeshStandardMaterial({color:0x0e1626, emissive:color, emissiveIntensity:0.55, roughness:0.35, metalness:0.4}));
+    g.add(m);
+    var halo = new THREE.Mesh(new THREE.SphereGeometry(r * 1.55, 28, 28),
+      new THREE.MeshBasicMaterial({color:color, transparent:true, opacity:0.10, depthWrite:false}));
+    g.add(halo);
+    if(name){ var l = label(name, labelScale || 0.55); l.position.y = r + 0.62; g.add(l); }
+    g.position.copy(pos);
+    group.add(g);
+    return g;
+  }
+
+  var agentPos = new THREE.Vector3(-7.2, 0, 0);
+  var corePos  = new THREE.Vector3(0, 0, 0);
+  node(agentPos, 0.62, CYAN, 'AGENT', 0.6);
+  var core = node(corePos, 1.05, CYAN, 'LLM JUNCTION', 0.72);
+  var ringMat = new THREE.MeshBasicMaterial({color:CYAN, transparent:true, opacity:0.5});
+  var ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.035, 10, 72), ringMat);
+  var ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.03, 10, 72), ringMat);
+  ring1.rotation.x = Math.PI / 2.4; ring2.rotation.x = Math.PI / 1.7; ring2.rotation.y = 0.6;
+  core.add(ring1); core.add(ring2);
+
+  var providers = ['OpenRouter','Google AI Studio','Groq','Cerebras','SambaNova','Mistral','DeepSeek','xAI','OpenAI','Together','Ollama'];
+  var provPos = [];
+  providers.forEach(function(name, i){
+    var t = i / (providers.length - 1);            // 0..1 top to bottom
+    var y = 4.6 - t * 9.2;
+    var z = Math.sin(t * Math.PI) * 1.6 - 0.8;     // gentle arc in depth
+    var p = new THREE.Vector3(7.2, y, z);
+    provPos.push(p);
+    node(p, 0.34, CYAN, name, 0.42);
+  });
+
+  var lineMat = new THREE.LineBasicMaterial({color:CYAN, transparent:true, opacity:0.28});
+  function link(a, b){
+    var geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+    group.add(new THREE.Line(geo, lineMat));
+  }
+  link(agentPos, corePos);
+  provPos.forEach(function(p){ link(corePos, p); });
+
+  // flowing particles: questions (cyan) agent->core->provider, answers (green) back
+  var pGeo = new THREE.SphereGeometry(0.09, 10, 10);
+  var qMat = new THREE.MeshBasicMaterial({color:CYAN});
+  var aMat = new THREE.MeshBasicMaterial({color:GREEN});
+  var flows = [];
+  function addFlow(a, b, mat, count, speed){
+    for(var i = 0; i < count; i++){
+      var m = new THREE.Mesh(pGeo, mat);
+      group.add(m);
+      flows.push({mesh:m, a:a, b:b, t:Math.random(), speed:speed * (0.8 + Math.random() * 0.4)});
+    }
+  }
+  addFlow(agentPos, corePos, qMat, 5, 0.55);
+  addFlow(corePos, agentPos, aMat, 5, 0.55);
+  provPos.forEach(function(p){
+    addFlow(corePos, p, qMat, 2, 0.4);
+    addFlow(p, corePos, aMat, 2, 0.4);
+  });
+
+  // starfield dust
+  var dustGeo = new THREE.BufferGeometry();
+  var pts = [];
+  for(var i = 0; i < 260; i++) pts.push((Math.random()-0.5)*30, (Math.random()-0.5)*16, (Math.random()-0.5)*14 - 3);
+  dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  group.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({color:0x3b5878, size:0.06, transparent:true, opacity:0.8})));
+
+  function resize(){
+    var w = host.clientWidth, h = host.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // drag to orbit (gentle), auto-sway otherwise
+  var targetRY = 0, targetRX = 0.12, dragging = false, px = 0, py = 0;
+  host.addEventListener('pointerdown', function(e){ dragging = true; px = e.clientX; py = e.clientY; host.setPointerCapture(e.pointerId); });
+  host.addEventListener('pointermove', function(e){
+    if(!dragging) return;
+    targetRY += (e.clientX - px) * 0.005;
+    targetRX += (e.clientY - py) * 0.003;
+    targetRX = Math.max(-0.5, Math.min(0.6, targetRX));
+    px = e.clientX; py = e.clientY;
+  });
+  host.addEventListener('pointerup', function(){ dragging = false; });
+  host.addEventListener('pointercancel', function(){ dragging = false; });
+
+  var tmp = new THREE.Vector3();
+  function frame(now){
+    var t = now * 0.001;
+    if(!dragging) targetRY = Math.sin(t * 0.18) * 0.32;
+    group.rotation.y += (targetRY - group.rotation.y) * 0.06;
+    group.rotation.x += (targetRX - group.rotation.x) * 0.06;
+    core.scale.setScalar(1 + Math.sin(t * 2.2) * 0.05);
+    ring1.rotation.z = t * 0.5; ring2.rotation.z = -t * 0.35;
+    flows.forEach(function(f){
+      f.t += f.speed * 0.016;
+      if(f.t > 1) f.t -= 1;
+      tmp.lerpVectors(f.a, f.b, f.t);
+      f.mesh.position.copy(tmp);
+      var s = 0.7 + Math.sin(f.t * Math.PI) * 0.6;
+      f.mesh.scale.setScalar(s);
+    });
+    renderer.render(scene, camera);
+  }
+
+  // 3D is live: hide the static fallback board
+  var fb = document.getElementById('board-fallback');
+  var fa = document.getElementById('board-arrow');
+  if(fb) fb.style.display = 'none';
+  if(fa) fa.style.display = 'none';
+
+  if(reduced){ frame(0); return; }
+  (function loop(now){ frame(now || 0); requestAnimationFrame(loop); })(0);
+})();
+</script>
 </body>
 </html>
