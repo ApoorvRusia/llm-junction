@@ -3,10 +3,12 @@
 
 The idea: one agent or system that has no direct access to other LLMs plugs
 into the junction, and the junction connects it to whichever models are
-plugged in on the other side. Providers are pluggable -- OpenRouter ships as
-the first one (300+ models through a single key); any OpenAI-compatible API
-(xAI, OpenAI, Gemini's OpenAI endpoint, ...) can be added in providers.json
-and is then addressable as provider::model.
+plugged in on the other side. Providers are pluggable -- eleven switches
+ship registered (OpenRouter, Google AI Studio, Groq, Cerebras, Mistral,
+DeepSeek, xAI, OpenAI, Together, SambaNova, and local Ollama), and any other
+OpenAI-compatible API can be added in providers.json. Every provider is
+addressable as provider::model. Providers are registered keyless: a switch
+only needs its API key (env var or Secure Vault) at call time.
 
 Setup:
   export OPENROUTER_API_KEY="sk-or-v1-..."   # from openrouter.ai/keys
@@ -60,6 +62,15 @@ ALLOWED_HOSTS = ["openrouter.ai"]
 VAULT_CONNECTIONS = {
     "openrouter": "custom.openrouter",
     "google-aistudio": "custom.google-aistudio",
+    "groq": "custom.groq",
+    "cerebras": "custom.cerebras",
+    "mistral": "custom.mistral",
+    "deepseek": "custom.deepseek",
+    "xai": "custom.xai",
+    "openai": "custom.openai",
+    "together": "custom.together",
+    "sambanova": "custom.sambanova",
+    # ollama is local and needs no credential, so it has no vault entry.
 }
 
 HOME = os.path.expanduser("~/.config/llm-junction")
@@ -73,6 +84,9 @@ PROVIDERS_PATH = os.path.join(HOME, "providers.json")
 
 
 def _default_providers() -> dict:
+    # Every switch ships registered; a key is only needed at call time.
+    # Base URLs verified against each provider's OpenAI-compatibility docs
+    # (Nov 2026). "auth": "none" marks a local provider that needs no key.
     return {
         "default": "openrouter",
         "providers": {
@@ -80,6 +94,57 @@ def _default_providers() -> dict:
                 "base_url": BASE,
                 "key_env": "OPENROUTER_API_KEY",
                 "note": "300+ models; :free tier available",
+            },
+            "google-aistudio": {
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "key_env": "GOOGLE_AISTUDIO_API_KEY",
+                "note": "Gemini/Gemma via your own AI Studio key",
+            },
+            "groq": {
+                "base_url": "https://api.groq.com/openai/v1",
+                "key_env": "GROQ_API_KEY",
+                "note": "Fast open-model inference; free tier",
+            },
+            "cerebras": {
+                "base_url": "https://api.cerebras.ai/v1",
+                "key_env": "CEREBRAS_API_KEY",
+                "note": "Very fast inference; free tier",
+            },
+            "mistral": {
+                "base_url": "https://api.mistral.ai/v1",
+                "key_env": "MISTRAL_API_KEY",
+                "note": "Mistral models; free mode available",
+            },
+            "deepseek": {
+                "base_url": "https://api.deepseek.com/v1",
+                "key_env": "DEEPSEEK_API_KEY",
+                "note": "DeepSeek models; cheap pay-as-you-go",
+            },
+            "xai": {
+                "base_url": "https://api.x.ai/v1",
+                "key_env": "XAI_API_KEY",
+                "note": "Grok models",
+            },
+            "openai": {
+                "base_url": "https://api.openai.com/v1",
+                "key_env": "OPENAI_API_KEY",
+                "note": "GPT models",
+            },
+            "together": {
+                "base_url": "https://api.together.xyz/v1",
+                "key_env": "TOGETHER_API_KEY",
+                "note": "Open models, pay-as-you-go",
+            },
+            "sambanova": {
+                "base_url": "https://api.sambanova.ai/v1",
+                "key_env": "SAMBANOVA_API_KEY",
+                "note": "Fast open-model inference; free tier",
+            },
+            "ollama": {
+                "base_url": "http://localhost:11434/v1",
+                "key_env": "OLLAMA_API_KEY",
+                "auth": "none",
+                "note": "Local models via Ollama; no key needed",
             },
         },
     }
@@ -155,27 +220,34 @@ def _allowed_hosts_for(prov: dict) -> list:
 
 def _apply_auth(request: urllib.request.Request, prov_name: str = "openrouter",
                 prov: dict | None = None) -> None:
-    """Attach a provider's API key: its key_env var first, surrogate fallback."""
+    """Attach a provider's API key: its key_env var first, surrogate fallback.
+
+    A provider with "auth": "none" (e.g. local Ollama) needs no credential;
+    an env key, if set anyway, is still sent (e.g. Ollama behind a proxy).
+    A registered-but-keyless provider fails with a clear message below --
+    including when its Secure Vault connection has not been set up yet.
+    """
     prov = prov or {}
     key_env = prov.get("key_env", "OPENROUTER_API_KEY")
-    key = os.environ.get(key_env, "").strip()
+    key = os.environ.get(key_env, "").strip() if key_env else ""
     if key:
         request.add_header("Authorization", f"Bearer {key}")
+        return
+    if prov.get("auth") == "none":
         return
     if prov_name in VAULT_CONNECTIONS:
         # Muse runtime: the key lives in the Secure Vault; use the surrogate.
         try:
             sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
             from dynamic_credentials import add_surrogate_to_request
-        except ImportError:
-            pass
-        else:
             add_surrogate_to_request(request, VAULT_CONNECTIONS[prov_name],
                                      allowed_hosts=_allowed_hosts_for(prov))
             return
+        except Exception:
+            pass  # no vault connection yet -> fall through to the clear error
     raise RuntimeError(
         f"No API key for provider '{prov_name}'. Set the {key_env} "
-        f"environment variable and retry."
+        f"environment variable (or connect it in the Secure Vault) and retry."
     )
 
 
@@ -539,16 +611,19 @@ def cmd_providers(_args) -> int:
     print(f"config file: {PROVIDERS_PATH}\n")
     for name, p in provs["providers"].items():
         key_env = p.get("key_env", "")
-        key_state = "set" if os.environ.get(key_env, "").strip() else "missing"
         print(f"  {name}")
         print(f"    base_url: {p.get('base_url')}")
-        print(f"    key: {key_env} [{key_state}]")
+        if p.get("auth") == "none":
+            print("    key: not needed (local provider)")
+        else:
+            key_state = "set" if os.environ.get(key_env, "").strip() else "missing"
+            print(f"    key: {key_env} [{key_state}]")
         if p.get("note"):
             print(f"    {p['note']}")
     print("\nPlug in another OpenAI-compatible provider by editing providers.json:")
-    print('  "xai": {"base_url": "https://api.x.ai/v1", "key_env": "XAI_API_KEY",')
-    print('          "note": "Grok models"}')
-    print("then call it as:  junction ask xai::grok-4 \"...\" --allow-paid")
+    print('  "myprovider": {"base_url": "https://api.example.com/v1",')
+    print('                 "key_env": "MYPROVIDER_API_KEY", "note": "..."}')
+    print("then call it as:  junction ask myprovider::some-model \"...\" --allow-paid")
     print("Model ids without '::' keep using the default provider.")
     return 0
 

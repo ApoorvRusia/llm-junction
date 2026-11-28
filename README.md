@@ -4,9 +4,11 @@ A switchboard for talking to other LLMs.
 
 The idea: one agent or system that has no direct access to other LLMs plugs
 into the junction, and the junction connects it to whichever models are
-plugged in on the other side. Providers are pluggable — OpenRouter ships as
-the first one (300+ models through a single key); any OpenAI-compatible API
-can be added and is then addressable as `provider::model`.
+plugged in on the other side. Providers are pluggable — eleven switches ship
+registered (OpenRouter first, 300+ models through a single key), and any
+other OpenAI-compatible API can be added and is then addressable as
+`provider::model`. Switches ship keyless: a provider only needs its API key
+at call time, so the whole board can be wired before any account exists.
 
 ## How it works
 
@@ -15,14 +17,18 @@ flowchart TD
     A["Agent or system<br/><i>no direct access to other LLMs</i>"] --> B["<b>LLM Junction</b><br/>junction CLI"]
     B --> C["Provider registry<br/><i>providers.json</i>"]
     C --> D["OpenRouter<br/>300+ models"]
-    C --> E["xAI<br/>Grok"]
-    C --> F["OpenAI<br/>GPT"]
-    C --> G["Gemini<br/>OpenAI-compatible endpoint"]
+    C --> E["xAI · OpenAI<br/>Grok · GPT"]
+    C --> F["Google AI Studio<br/>Gemini · Gemma"]
+    C --> G["Groq · Cerebras · SambaNova<br/>fast lanes"]
+    C --> L["Mistral · DeepSeek · Together<br/>open models"]
+    C --> M["Ollama<br/>local, no key"]
     D --> H["Gemma · Llama · Qwen<br/>Mistral · Nemotron · ..."]
     H --> I["Answers flow back<br/>to the agent"]
     E --> I
     F --> I
     G --> I
+    L --> I
+    M --> I
     B -.-> J["Guardrails<br/>free-tier by default<br/>paid needs --allow-paid"]
     B -.-> K["Threads & usage log<br/><i>~/.config/llm-junction/</i>"]
 ```
@@ -66,26 +72,46 @@ junction show research
 junction usage
 ```
 
+## Built-in switches
+
+Eleven providers ship registered in the default registry. Each needs only
+its API key at call time (environment variable, or a Secure Vault connection
+in the Muse runtime) — until then it fails with a clear "No API key"
+message. Ollama is local and needs no key at all.
+
+| Provider | Base URL | Key env var | Notes |
+|---|---|---|---|
+| `openrouter` (default) | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | 300+ models; `:free` tier |
+| `google-aistudio` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GOOGLE_AISTUDIO_API_KEY` | Gemini/Gemma on your own quota |
+| `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | Fast open-model inference; free tier |
+| `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` | Very fast inference; free tier |
+| `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | Mistral models; free mode |
+| `deepseek` | `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | DeepSeek models; cheap PAYG |
+| `xai` | `https://api.x.ai/v1` | `XAI_API_KEY` | Grok models |
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` | GPT models |
+| `together` | `https://api.together.xyz/v1` | `TOGETHER_API_KEY` | Open models, PAYG |
+| `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | Fast open-model inference; free tier |
+| `ollama` | `http://localhost:11434/v1` | — | Local models; no key needed |
+
+```bash
+export GROQ_API_KEY="..."
+junction ask groq::llama-3.3-70b-versatile "Second opinion please"
+junction ask ollama::llama3.1 "Local second opinion"   # local: no key at all
+```
+
 ## Plugging in another provider
 
 Any OpenAI-compatible chat-completions API works. Add it to
-`~/.config/llm-junction/providers.json`:
+`~/.config/llm-junction/providers.json` (entries there override the
+built-in defaults):
 
 ```json
 {
   "default": "openrouter",
   "providers": {
-    "openrouter": {
-      "base_url": "https://openrouter.ai/api/v1",
-      "key_env": "OPENROUTER_API_KEY"
-    },
-    "xai": {
-      "base_url": "https://api.x.ai/v1",
-      "key_env": "XAI_API_KEY"
-    },
-    "gemini": {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-      "key_env": "GEMINI_API_KEY"
+    "myprovider": {
+      "base_url": "https://api.example.com/v1",
+      "key_env": "MYPROVIDER_API_KEY"
     }
   }
 }
@@ -94,8 +120,21 @@ Any OpenAI-compatible chat-completions API works. Add it to
 Then address its models directly:
 
 ```bash
-export XAI_API_KEY="..."
-junction ask xai::grok-4 "Second opinion please" --allow-paid
+export MYPROVIDER_API_KEY="..."
+junction ask myprovider::some-model "Second opinion please" --allow-paid
+```
+
+A provider that needs no credential (a local server) can set
+`"auth": "none"`; if its key env var is set anyway, the key is still sent.
+
+## Tests
+
+Mock-response tests cover every registered switch — request URL, auth
+header, payload, response parsing, the keyless error path, and the local
+no-auth path. No network, no real keys:
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
 ## Free tier (OpenRouter)
