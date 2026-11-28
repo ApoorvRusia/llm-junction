@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Junction — One agent. Every model.</title>
+<meta name="description" content="A switchboard for talking to other LLMs. One agent plugs in and reaches 11 providers — OpenRouter (300+ models), Groq, Cerebras, Mistral, DeepSeek, xAI, OpenAI, Together, SambaNova, Google AI Studio, local Ollama. Free-tier-first, agent-first, zero dependencies.">
+<style>
+  :root{
+    --bg:#070b12; --bg2:#0b1220; --card:#0e1626; --line:#1c2a44;
+    --text:#e8eef7; --muted:#93a5bf; --cyan:#22d3ee; --cyan-dim:#0e7490;
+    --good:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{color:var(--cyan);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1020px;margin:0 auto;padding:0 22px}
+  header{position:relative;overflow:hidden;padding:96px 0 72px;
+    background:radial-gradient(900px 480px at 50% -10%,rgba(34,211,238,.16),transparent 60%),
+               linear-gradient(180deg,var(--bg2),var(--bg))}
+  .kicker{letter-spacing:.22em;text-transform:uppercase;font-size:12px;color:var(--cyan);font-weight:700}
+  h1{font-size:clamp(40px,7vw,72px);line-height:1.05;margin:14px 0 10px;font-weight:800}
+  h1 .accent{color:var(--cyan)}
+  .tagline{font-size:clamp(18px,3vw,24px);color:var(--muted);max-width:680px}
+  .hero-cta{margin-top:30px;display:flex;gap:12px;flex-wrap:wrap}
+  .btn{display:inline-block;padding:12px 22px;border-radius:999px;font-weight:600;font-size:15px}
+  .btn-primary{background:var(--cyan);color:#04222b}
+  .btn-primary:hover{background:#67e8f9;text-decoration:none}
+  .btn-ghost{border:1px solid var(--line);color:var(--text)}
+  .btn-ghost:hover{border-color:var(--cyan);text-decoration:none}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:54px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 16px;text-align:center}
+  .stat b{display:block;font-size:34px;color:var(--cyan);font-variant-numeric:tabular-nums}
+  .stat span{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  section{padding:64px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(26px,4vw,36px);font-weight:750;margin-bottom:8px}
+  .lede{color:var(--muted);max-width:720px;margin-bottom:30px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+  .card h3{font-size:17px;margin-bottom:6px}
+  .card p{color:var(--muted);font-size:15px}
+  .card .num{color:var(--cyan);font-weight:800;font-size:13px;letter-spacing:.15em}
+  /* switchboard diagram */
+  .board{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;margin:10px 0 6px}
+  .node{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;text-align:center}
+  .node.core{border-color:var(--cyan-dim);background:#0a1a2b}
+  .node b{font-size:16px}
+  .node span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+  .wires{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .wire{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center;font-size:13px;font-weight:600}
+  .wire span{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+  .arrow{color:var(--cyan);font-size:22px;text-align:center}
+  pre{background:#05080f;border:1px solid var(--line);border-radius:var(--radius);padding:20px;overflow-x:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.55;color:#c9d8ee}
+  pre .c{color:#5b6f8f}
+  pre .k{color:var(--cyan)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+  td code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--cyan);font-size:13px}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700}
+  .pill.free{background:rgba(52,211,153,.15);color:var(--good)}
+  .pill.local{background:rgba(34,211,238,.15);color:var(--cyan)}
+  .pill.payg{background:rgba(251,191,36,.15);color:var(--warn)}
+  .bigline{font-size:clamp(22px,3.5vw,32px);font-weight:800;text-transform:uppercase;letter-spacing:.02em;line-height:1.25}
+  .bigline .accent{color:var(--cyan)}
+  footer{padding:48px 0 64px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+  @media (max-width:760px){
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .grid{grid-template-columns:1fr}
+    .board{grid-template-columns:1fr}
+    .arrow{transform:rotate(90deg)}
+    .wires{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="kicker">LLM Junction</div>
+    <h1>One agent.<br><span class="accent">Every model.</span></h1>
+    <p class="tagline">A switchboard for talking to other LLMs. An agent with no direct
+    access to other models plugs in — and reaches whichever ones are plugged in
+    on the other side.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="https://github.com/ApoorvRusia/llm-junction">View on GitHub</a>
+      <a class="btn btn-ghost" href="#agents">For agents</a>
+      <a class="btn btn-ghost" href="#campaigniq">Used in CampaignIQ</a>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>11</b><span>Provider switches</span></div>
+      <div class="stat"><b>300+</b><span>Models via OpenRouter</span></div>
+      <div class="stat"><b>0</b><span>Dependencies</span></div>
+      <div class="stat"><b>--json</b><span>Agent-first output</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="lede">One CLI, one registry. Providers are pluggable switches — each ships
+    registered and keyless, and only needs its API key at call time. Any other
+    OpenAI-compatible API can be added and addressed as <code>provider::model</code>.</p>
+    <div class="board">
+      <div class="node"><b>Agent or system</b><span>no direct access to other LLMs</span></div>
+      <div class="arrow">&#8594;</div>
+      <div class="node core"><b>LLM Junction</b><span>junction CLI &middot; provider registry</span></div>
+    </div>
+    <div class="arrow" style="margin:8px 0">&#8595;</div>
+    <div class="wires">
+      <div class="wire">OpenRouter<span>300+ models</span></div>
+      <div class="wire">Google AI Studio<span>Gemini &middot; Gemma</span></div>
+      <div class="wire">Groq<span>fast lanes</span></div>
+      <div class="wire">Cerebras<span>very fast</span></div>
+      <div class="wire">SambaNova<span>fast open models</span></div>
+      <div class="wire">Mistral<span>Mistral models</span></div>
+      <div class="wire">DeepSeek<span>DeepSeek models</span></div>
+      <div class="wire">xAI<span>Grok</span></div>
+      <div class="wire">OpenAI<span>GPT</span></div>
+      <div class="wire">Together<span>open models</span></div>
+      <div class="wire">Ollama<span>local &middot; no key</span></div>
+      <div class="wire">Your API<span>any OpenAI-compatible</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="usage">
+  <div class="wrap">
+    <h2>One command</h2>
+    <p class="lede">Python 3.10+, standard library only. Free-tier by default — paid
+    models need an explicit <code>--allow-paid</code> per call.</p>
+<pre><span class="c"># what is plugged in</span>
+junction providers
+
+<span class="c"># ask one model (bare id = default provider)</span>
+junction ask openrouter/free <span class="k">"Give me a second opinion on this idea"</span>
+
+<span class="c"># a specific provider's model</span>
+junction ask groq::llama-3.3-70b-versatile <span class="k">"Second opinion please"</span>
+
+<span class="c"># ask several models the same thing, compare answers</span>
+junction roundtable <span class="k">"Is this a good deal?"</span> \
+  --models openrouter/free,groq::llama-3.3-70b-versatile
+
+<span class="c"># keep a thread going</span>
+junction ask openrouter/free <span class="k">"Second opinion please: ..."</span> --thread research
+junction thread research <span class="k">"What about the downside risk?"</span></pre>
+  </div>
+</section>
+
+<section id="switches">
+  <div class="wrap">
+    <h2>Built-in switches</h2>
+    <p class="lede">Eleven providers ship registered. Until a key is set, a switch fails
+    cleanly with a clear &ldquo;No API key&rdquo; message — the whole board can be wired
+    before any account exists.</p>
+    <table>
+      <tr><th>Provider</th><th>Key env var</th><th>Tier</th></tr>
+      <tr><td><code>openrouter</code> (default)</td><td><code>OPENROUTER_API_KEY</code></td><td><span class="pill free">Free tier</span></td></tr>
+      <tr><td><code>google-aistudio</code></td><td><code>GOOGLE_AISTUDIO_API_KEY</code></td><td><span class="pill free">Free tier</span></td></tr>
+      <tr><td><code>groq</code></td><td><code>GROQ_API_KEY</code></td><td><span class="pill free">Free tier</span></td></tr>
+      <tr><td><code>cerebras</code></td><td><code>CEREBRAS_API_KEY</code></td><td><span class="pill free">Free tier</span></td></tr>
+      <tr><td><code>mistral</code></td><td><code>MISTRAL_API_KEY</code></td><td><span class="pill free">Free mode</span></td></tr>
+      <tr><td><code>sambanova</code></td><td><code>SAMBANOVA_API_KEY</code></td><td><span class="pill free">Free tier</span></td></tr>
+      <tr><td><code>deepseek</code></td><td><code>DEEPSEEK_API_KEY</code></td><td><span class="pill payg">Cheap PAYG</span></td></tr>
+      <tr><td><code>together</code></td><td><code>TOGETHER_API_KEY</code></td><td><span class="pill payg">PAYG</span></td></tr>
+      <tr><td><code>xai</code></td><td><code>XAI_API_KEY</code></td><td><span class="pill payg">PAYG</span></td></tr>
+      <tr><td><code>openai</code></td><td><code>OPENAI_API_KEY</code></td><td><span class="pill payg">PAYG</span></td></tr>
+      <tr><td><code>ollama</code></td><td>&mdash;</td><td><span class="pill local">Local, no key</span></td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="agents">
+  <div class="wrap">
+    <p class="bigline">Built for agents,<br><span class="accent">not just humans.</span></p>
+    <p class="lede" style="margin-top:16px">Every command supports <code>--json</code> with pure-JSON stdout,
+    a stable exit-code contract, JSON Schemas for every output, and a machine-readable
+    tool manifest. Hand the repo URL to a coding agent and it can run the junction cold.</p>
+    <div class="grid">
+      <div class="card"><div class="num">AGENTS.MD</div><h3>Cold-start runbook</h3>
+        <p>Everything an agent needs: install, commands, guardrails, and where human decisions live.</p></div>
+      <div class="card"><div class="num">EXIT CODES</div><h3>0 &middot; 1 &middot; 2</h3>
+        <p>0 success, 1 runtime/provider error (JSON error on stdout), 2 usage error. No guessing.</p></div>
+      <div class="card"><div class="num">SCHEMAS</div><h3>Validate every output</h3>
+        <p>JSON Schema for ask, roundtable, providers, models, usage, and error results.</p></div>
+      <div class="card"><div class="num">GUARDRAILS</div><h3>Free-tier by default</h3>
+        <p>Paid calls need <code>--allow-paid</code> per call. Keys are read at runtime, never written to disk or logs.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="campaigniq">
+  <div class="wrap">
+    <h2>Used in the wild: CampaignIQ</h2>
+    <p class="lede">CampaignIQ asked whether LLMs can be trusted with marketing analytics
+    questions — 40 hallucination-trap questions, each engineered to tempt one specific
+    failure. The same 40 questions had to go to 7 different models, fresh context per
+    question, 280 answers in total. Junction was the switchboard that made that one
+    command instead of seven integrations.</p>
+    <div class="grid">
+      <div class="card"><div class="num">ONE INTERFACE</div><h3>7 models, 1 runner</h3>
+        <p>Every model addressed the same way — bare id or <code>provider::model</code> — so the eval
+        runner never cared which API sat behind a model.</p></div>
+      <div class="card"><div class="num">FRESH CONTEXT</div><h3>280 clean answers</h3>
+        <p>Each question ran as its own request, so no answer could leak into the next —
+        the fairness rule the whole eval depended on.</p></div>
+      <div class="card"><div class="num">FREE BENCH</div><h3>$0 of inference</h3>
+        <p>The full run rode the free tier: cost-vs-quality comparisons across the open-weight
+        bench before spending a cent on flagships.</p></div>
+      <div class="card"><div class="num">RESULTS</div><h3>Scores live in CampaignIQ</h3>
+        <p>The cheapest model won, 73/80. Full results, methodology, and a run-it-yourself
+        guide: <a href="https://apoorvrusia.github.io/campaigniq-eval-set/">CampaignIQ</a>.</p></div>
+    </div>
+    <p style="margin-top:22px;color:var(--muted);font-size:15px">CampaignIQ is one use case that rode on the
+    junction — the switchboard itself is general: second opinions in chat, multi-model
+    eval harnesses, cost-vs-quality comparisons, a &ldquo;phone a friend&rdquo; line for any agent.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><strong style="color:var(--text)">LLM Junction</strong> &middot; MIT licensed &middot;
+    <a href="https://github.com/ApoorvRusia/llm-junction">github.com/ApoorvRusia/llm-junction</a></p>
+    <p style="margin-top:8px">Zero dependencies &middot; Python 3.10+ &middot; mock-tested switches, no network in tests &middot;
+    keys from environment variables at runtime, never stored.</p>
+  </div>
+</footer>
+
+</body>
+</html>
