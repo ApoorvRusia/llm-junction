@@ -12,6 +12,10 @@ at call time, so the whole board can be wired before any account exists.
 
 **Landing page:** https://apoorvrusia.github.io/llm-junction/
 
+**Watch the demo (62 seconds):** the switchboard, one-command usage, agent-first mode, and the CampaignIQ run.
+
+[![Watch the demo](docs/demo-poster.jpg)](https://apoorvrusia.github.io/llm-junction/demo.mp4)
+
 ## How it works
 
 ```mermaid
