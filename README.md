@@ -72,6 +72,32 @@ junction show research
 junction usage
 ```
 
+## For agents
+
+Junction is agent-first. Every command supports `--json` for machine-readable
+output, with a stable exit-code contract and JSON Schemas you can validate
+against.
+
+- **Agent instructions:** [`AGENTS.md`](AGENTS.md) — cold-start runbook for an
+  AI agent using the junction (install, commands, guardrails, human gates).
+- **Tool manifest:** [`junction.tool.json`](junction.tool.json) — every
+  command, its invocation, output schema, and side effects.
+- **Schemas:** [`schemas/`](schemas/) — JSON Schema for each `--json` output
+  (`ask-result`, `roundtable-result`, `providers`, `models`, `usage`,
+  `error`).
+- **Exit codes:** `0` success · `1` runtime/provider error (in `--json` mode,
+  stdout is `{"ok": false, "error": "..."}`) · `2` usage error (no JSON).
+- With `--json`, stdout is pure JSON; human notices go to stderr.
+
+```bash
+./junction.py providers --json
+./junction.py ask openrouter/free "Second opinion please: ..." --json
+./junction.py roundtable "Is this a good deal?" \
+  --models openrouter/free,groq::llama-3.3-70b-versatile --json
+```
+
+Human output is unchanged without `--json`.
+
 ## Built-in switches
 
 Eleven providers ship registered in the default registry. Each needs only
