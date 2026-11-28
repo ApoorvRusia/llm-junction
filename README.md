@@ -10,6 +10,8 @@ other OpenAI-compatible API can be added and is then addressable as
 `provider::model`. Switches ship keyless: a provider only needs its API key
 at call time, so the whole board can be wired before any account exists.
 
+**Landing page:** https://apoorvrusia.github.io/llm-junction/
+
 ## How it works
 
 ```mermaid
@@ -182,6 +184,28 @@ one forever.
 - Threads persist under `~/.config/llm-junction/threads/`.
 - Each provider's key is read from its configured environment variable at
   runtime and never written to disk, logs, or chat.
+
+## How it was used: CampaignIQ
+
+[CampaignIQ](https://apoorvrusia.github.io/campaigniq-eval-set/) asked whether
+LLMs can be trusted with marketing analytics questions — 40 hallucination-trap
+questions, each engineered to tempt one specific failure. The same 40 questions
+had to go to 7 different models, with fresh context per question: 280 answers
+in total. Junction was the switchboard that made that one runner instead of
+seven integrations:
+
+- **One interface for every model.** Each model was addressed the same way —
+  bare id or `provider::model` — so the eval runner (`campaigniq_free_eval.py`
+  in this repo) never cared which API sat behind a model.
+- **Fresh context per question.** Every case ran as its own request, so no
+  answer could leak into the next — the fairness rule the whole eval depended on.
+- **The free bench did the work.** The full run rode the free tier, so
+  cost-vs-quality could be compared across open-weight models before spending
+  anything on flagships.
+
+The scores and methodology live in the CampaignIQ repo (the cheapest model
+won, 73/80) — they are deliberately not duplicated here. CampaignIQ is one use
+case that rode on the junction; the switchboard itself is general.
 
 ## Why it exists
 
