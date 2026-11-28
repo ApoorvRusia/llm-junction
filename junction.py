@@ -34,6 +34,14 @@ Free-tier guardrails (default ON):
     to call a paid model (bills per token to the OpenRouter balance).
   - every request is logged; `usage` shows today's count vs daily cap.
 
+Agent mode:
+  - every command accepts --json: stdout is then pure JSON (schemas in
+    schemas/), notices stay on stderr. Errors print {"ok": false, "error": ...}.
+  - exit codes: 0 success; 1 runtime/provider error (no key, HTTP, unknown
+    provider); 2 usage error (bad arguments, from argparse).
+  - see AGENTS.md for cold-start agent instructions and junction.tool.json
+    for the machine-readable tool manifest.
+
 Examples:
   junction models --free -q gemma
   junction ask google/gemma-3-27b-it:free "Explain covered calls like I'm five"
@@ -53,6 +61,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+VERSION = "1.1.0"
 
 BASE = "https://openrouter.ai/api/v1"
 ALLOWED_HOSTS = ["openrouter.ai"]
@@ -399,6 +409,11 @@ def _save_thread(name: str, data: dict) -> None:
         json.dump(data, f, indent=2)
 
 
+def _emit(obj: dict) -> None:
+    """Print one JSON object to stdout (agent mode: stdout stays pure JSON)."""
+    print(json.dumps(obj, indent=2))
+
+
 def cmd_models(args) -> int:
     try:
         doc = _request(BASE + "/models", authed=False, timeout=30)
@@ -417,6 +432,18 @@ def cmd_models(args) -> int:
         rows.append((mid, m.get("context_length"), price.get("prompt"),
                      m.get("name", "")))
     rows.sort(key=lambda r: r[0])
+    if args.json:
+        _emit({
+            "ok": True,
+            "command": "models",
+            "count": len(rows),
+            "models": [
+                {"id": mid, "context_length": ctx, "prompt_price": pp,
+                 "name": name}
+                for mid, ctx, pp, name in rows
+            ],
+        })
+        return 0
     print(f"{len(rows)} models" + (" (:free only)" if args.free else ""))
     for mid, ctx, prompt_price, name in rows[:200]:
         price = "free" if (mid.endswith(":free") or prompt_price in ("0", 0)) else f"${prompt_price}/tok"
@@ -514,6 +541,17 @@ def cmd_ask(args) -> int:
     messages.append({"role": "assistant", "content": text})
     if thread_name:
         _save_thread(thread_name, {"model": args.model, "messages": messages})
+    if args.json:
+        _emit({
+            "ok": True,
+            "command": "ask",
+            "model_requested": args.model,
+            "model_used": used_model,
+            "provider": _resolve(args.model)[0],
+            "thread": thread_name or None,
+            "text": text,
+        })
+        return 0
     print(f"[via {used_model}]\n")
     print(text)
     return 0
@@ -534,29 +572,54 @@ def cmd_thread(args) -> int:
     _log_usage(used_model, True)
     messages.append({"role": "assistant", "content": text})
     _save_thread(args.name, {"model": model, "messages": messages})
+    if args.json:
+        _emit({
+            "ok": True,
+            "command": "thread",
+            "model_requested": model,
+            "model_used": used_model,
+            "provider": _resolve(model)[0],
+            "thread": args.name,
+            "text": text,
+        })
+        return 0
     print(f"[via {used_model} | thread {args.name}]\n")
     print(text)
     return 0
 
 
-def cmd_threads(_args) -> int:
+def cmd_threads(args) -> int:
     os.makedirs(THREADS_DIR, exist_ok=True)
     names = sorted(f[:-5] for f in os.listdir(THREADS_DIR) if f.endswith(".json"))
-    if not names:
-        print("no threads yet -- start one with: junction ask MODEL \"...\" --thread NAME")
-        return 0
+    entries = []
     for n in names:
         try:
             t = _load_thread(n)
-            nmsg = len(t.get("messages", []))
-            print(f"  {n}  ({t.get('model', '?')}, {nmsg} messages)")
+            entries.append({"name": n, "model": t.get("model"),
+                            "messages": len(t.get("messages", [])),
+                            "readable": True})
         except RuntimeError:
-            print(f"  {n}  (unreadable)")
+            entries.append({"name": n, "model": None, "messages": None,
+                            "readable": False})
+    if args.json:
+        _emit({"ok": True, "command": "threads", "threads": entries})
+        return 0
+    if not names:
+        print("no threads yet -- start one with: junction ask MODEL \"...\" --thread NAME")
+        return 0
+    for e in entries:
+        if e["readable"]:
+            print(f"  {e['name']}  ({e['model'] or '?'}, {e['messages']} messages)")
+        else:
+            print(f"  {e['name']}  (unreadable)")
     return 0
 
 
 def cmd_show(args) -> int:
     t = _load_thread(args.name)
+    if args.json:
+        _emit({"ok": True, "command": "show", "name": args.name, "thread": t})
+        return 0
     if t.get("roundtable"):
         print(f"roundtable on: {t.get('prompt', '')!r}\n")
         for model, text in (t.get("answers") or {}).items():
@@ -573,9 +636,12 @@ def cmd_rm_thread(args) -> int:
     path = _thread_path(args.name)
     try:
         os.remove(path)
-        print(f"deleted thread '{args.name}'")
     except OSError:
         raise RuntimeError(f"no such thread: {args.name}")
+    if args.json:
+        _emit({"ok": True, "command": "rm-thread", "deleted": args.name})
+    else:
+        print(f"deleted thread '{args.name}'")
     return 0
 
 
@@ -589,24 +655,54 @@ def cmd_roundtable(args) -> int:
         messages.append({"role": "system", "content": args.system})
     messages.append({"role": "user", "content": args.prompt})
     answers: dict = {}
+    results: dict = {}
     for m in models:
         try:
             used, text = _chat(m, messages, args.max_tokens)
             answers[m] = text
+            results[m] = {"ok": True, "model_used": used, "text": text}
             _log_usage(used, True)
-            print(f"--- {used} ---\n{text}\n")
+            if not args.json:
+                print(f"--- {used} ---\n{text}\n")
         except RuntimeError as exc:
             _log_usage(m, False, str(exc)[:120])
             answers[m] = f"ERROR: {exc}"
-            print(f"--- {m} ---\nERROR: {exc}\n")
+            results[m] = {"ok": False, "error": str(exc)}
+            if not args.json:
+                print(f"--- {m} ---\nERROR: {exc}\n")
     name = "roundtable-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     _save_thread(name, {"roundtable": True, "prompt": args.prompt, "answers": answers})
-    print(f"(saved as '{name}'; replay with: junction show {name})")
+    if args.json:
+        _emit({"ok": True, "command": "roundtable", "prompt": args.prompt,
+               "answers": results, "saved_as": name})
+    else:
+        print(f"(saved as '{name}'; replay with: junction show {name})")
     return 0
 
 
-def cmd_providers(_args) -> int:
+def cmd_providers(args) -> int:
     provs = _providers()
+    if args.json:
+        entries = []
+        for name, p in provs["providers"].items():
+            if p.get("auth") == "none":
+                key_state = "not-needed"
+            elif os.environ.get(p.get("key_env", ""), "").strip():
+                key_state = "set"
+            else:
+                key_state = "missing"
+            entries.append({
+                "name": name,
+                "base_url": p.get("base_url"),
+                "key_env": p.get("key_env"),
+                "key_state": key_state,
+                "auth": p.get("auth", "bearer"),
+                "note": p.get("note"),
+            })
+        _emit({"ok": True, "command": "providers",
+               "default": provs.get("default", "openrouter"),
+               "config_file": PROVIDERS_PATH, "providers": entries})
+        return 0
     print(f"default provider: {provs.get('default', 'openrouter')}")
     print(f"config file: {PROVIDERS_PATH}\n")
     for name, p in provs["providers"].items():
@@ -628,10 +724,13 @@ def cmd_providers(_args) -> int:
     return 0
 
 
-def cmd_usage(_args) -> int:
+def cmd_usage(args) -> int:
     cfg = _config()
     used = _today_count()
     cap = cfg.get("daily_cap", 50)
+    if args.json:
+        _emit({"ok": True, "command": "usage", "today": used, "cap": cap})
+        return 0
     print(f"today: {used}/{cap} free-tier requests used")
     if used >= cap:
         print("daily cap reached -- free models will 429 until tomorrow (UTC).")
@@ -643,11 +742,17 @@ def cmd_usage(_args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="junction",
                                 description="Talk to other LLMs via OpenRouter (free-tier by default).")
+    p.add_argument("--version", action="version", version=f"junction {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    def add_json(sp):
+        sp.add_argument("--json", action="store_true",
+                        help="machine-readable JSON output (for agents)")
 
     s = sub.add_parser("models", help="list models live from OpenRouter")
     s.add_argument("--free", action="store_true", help="only :free models")
     s.add_argument("-q", "--query", default="", help="filter by name substring")
+    add_json(s)
     s.set_defaults(fn=cmd_models)
 
     s = sub.add_parser("ask", help="ask one model")
@@ -659,6 +764,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-tokens", type=int, default=1024)
     s.add_argument("--allow-paid", action="store_true",
                    help="permit non-free models (bills per token)")
+    add_json(s)
     s.set_defaults(fn=cmd_ask)
 
     s = sub.add_parser("thread", help="continue a saved thread")
@@ -666,17 +772,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("prompt", help="follow-up prompt")
     s.add_argument("--max-tokens", type=int, default=1024)
     s.add_argument("--allow-paid", action="store_true")
+    add_json(s)
     s.set_defaults(fn=cmd_thread)
 
     s = sub.add_parser("threads", help="list saved threads")
+    add_json(s)
     s.set_defaults(fn=cmd_threads)
 
     s = sub.add_parser("show", help="print a thread or roundtable")
     s.add_argument("name", help="thread name")
+    add_json(s)
     s.set_defaults(fn=cmd_show)
 
     s = sub.add_parser("rm-thread", help="delete a thread")
     s.add_argument("name", help="thread name")
+    add_json(s)
     s.set_defaults(fn=cmd_rm_thread)
 
     s = sub.add_parser("roundtable", help="ask several models, compare answers")
@@ -686,27 +796,36 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--system", default="", help="system prompt")
     s.add_argument("--max-tokens", type=int, default=1024)
     s.add_argument("--allow-paid", action="store_true")
+    add_json(s)
     s.set_defaults(fn=cmd_roundtable)
 
     s = sub.add_parser("usage", help="today's free-tier request count")
+    add_json(s)
     s.set_defaults(fn=cmd_usage)
 
     s = sub.add_parser("providers", help="list connected LLM providers")
+    add_json(s)
     s.set_defaults(fn=cmd_providers)
     return p
 
 
 def main() -> int:
     args = build_parser().parse_args()
+    json_mode = getattr(args, "json", False)
+
+    def fail(message: str) -> int:
+        if json_mode:
+            _emit({"ok": False, "error": message})
+        else:
+            print(f"junction: error: {message}", file=sys.stderr)
+        return 1
+
     try:
         return args.fn(args)
     except RuntimeError as exc:
-        print(f"junction: error: {exc}", file=sys.stderr)
-        return 1
+        return fail(str(exc))
     except urllib.error.URLError as exc:
-        print(f"junction: error: network problem reaching openrouter.ai: {exc}",
-              file=sys.stderr)
-        return 1
+        return fail(f"network problem reaching the provider: {exc}")
 
 
 if __name__ == "__main__":
