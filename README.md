@@ -1,8 +1,69 @@
-# LLM Junction
+<h1 align="center">
+  <a href="https://apoorvrusia.github.io/llm-junction/"><img src="docs/assets/logo.webp" alt="LLM Junction" width="72" valign="middle" /></a> LLM Junction
+</h1>
 
-A switchboard for talking to other LLMs.
+<p align="center">
+  <img src="https://img.shields.io/badge/providers-11%20registered-08C?style=flat" alt="11 providers registered" />
+  <img src="https://img.shields.io/badge/models-300%2B%20via%20OpenRouter-08C?style=flat" alt="300+ models via OpenRouter" />
+  <img src="https://img.shields.io/badge/Python-stdlib%20only-08C?style=flat" alt="Python, standard library only" />
+</p>
 
-The idea: one agent or system that has no direct access to other LLMs plugs
+<h2 align="center">A switchboard for talking to other LLMs.</h2>
+
+<p align="center">
+  One agent plugs in. Every model you have is on the other side. Eleven provider switches ship registered and keyless — a provider only needs its API key at call time, so the whole board can be wired before any account exists.
+</p>
+
+<h3 align="center"><a href="https://apoorvrusia.github.io/llm-junction/"><ins>See it live</ins></a> &nbsp;·&nbsp; <a href="https://apoorvrusia.github.io/llm-junction/demo.mp4"><ins>Watch the 62-second demo →</ins></a></h3>
+
+<p align="center">
+  <a href="https://apoorvrusia.github.io/llm-junction/demo.mp4"><img src="docs/demo-poster.jpg" alt="LLM Junction demo: the switchboard, one-command usage, agent-first mode, and the CampaignIQ run" width="860" /></a>
+</p>
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Eleven switches, wired keyless
+
+OpenRouter (300+ models through a single key) first, plus Google AI Studio, Groq, Cerebras, Mistral, DeepSeek, xAI, OpenAI, Together, SambaNova, and local Ollama (no key). Any OpenAI-compatible API can be added and addressed as `provider::model`.
+
+[Built-in switches ↓](#built-in-switches)
+
+</td>
+<td width="50%">
+  <a href="https://apoorvrusia.github.io/llm-junction/demo.mp4"><img src="docs/demo-poster.jpg" alt="LLM Junction demo poster" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Agent-first by design
+
+`--json` output, exit codes `0/1/2`, a machine-readable tool manifest, JSON Schemas, and an `AGENTS.md` — an agent with no direct LLM access can route calls through the junction and gate on the results.
+
+[For agents ↓](#for-agents)
+
+</td>
+<td width="50%">
+  <img src="docs/assets/logo.webp" alt="LLM Junction mark: one source node fanning out through a junction to three model nodes" width="100%" />
+</td>
+</tr>
+</table>
+
+**Also in the box:**
+
+- **One-command usage** — `junction.py ask provider::model "prompt"` and you're talking to another model.
+- **Free-tier friendly** — Groq, Cerebras, Mistral, and SambaNova all have free tiers; keys plug in per provider when you're ready.
+- **Proven in production** — ran the 7-model CampaignIQ evaluation (280 answers scored under one rubric).
+
+---
+
+## The idea
+
+One agent or system that has no direct access to other LLMs plugs
 into the junction, and the junction connects it to whichever models are
 plugged in on the other side. Providers are pluggable — eleven switches ship
 registered (OpenRouter first, 300+ models through a single key), and any
@@ -10,33 +71,34 @@ other OpenAI-compatible API can be added and is then addressable as
 `provider::model`. Switches ship keyless: a provider only needs its API key
 at call time, so the whole board can be wired before any account exists.
 
-**Landing page:** https://apoorvrusia.github.io/llm-junction/
-
-**Watch the demo (62 seconds):** the switchboard, one-command usage, agent-first mode, and the CampaignIQ run.
-
-[![Watch the demo](docs/demo-poster.jpg)](https://apoorvrusia.github.io/llm-junction/demo.mp4)
-
 ## How it works
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'lineColor': '#22d3ee', 'fontSize': '15px'}}}%%
 flowchart TD
-    A["Agent or system<br/><i>no direct access to other LLMs</i>"] --> B["<b>LLM Junction</b><br/>junction CLI"]
-    B --> C["Provider registry<br/><i>providers.json</i>"]
-    C --> D["OpenRouter<br/>300+ models"]
-    C --> E["xAI · OpenAI<br/>Grok · GPT"]
-    C --> F["Google AI Studio<br/>Gemini · Gemma"]
-    C --> G["Groq · Cerebras · SambaNova<br/>fast lanes"]
-    C --> L["Mistral · DeepSeek · Together<br/>open models"]
-    C --> M["Ollama<br/>local, no key"]
-    D --> H["Gemma · Llama · Qwen<br/>Mistral · Nemotron · ..."]
-    H --> I["Answers flow back<br/>to the agent"]
+    A["Agent or system<br/><i>no direct access to other LLMs</i>"]:::agent --> B["<b>LLM Junction</b><br/>junction CLI"]:::core
+    B --> C["Provider registry<br/><i>providers.json</i>"]:::core
+    C --> D["OpenRouter<br/>300+ models"]:::prov
+    C --> E["xAI · OpenAI<br/>Grok · GPT"]:::prov
+    C --> F["Google AI Studio<br/>Gemini · Gemma"]:::prov
+    C --> G["Groq · Cerebras · SambaNova<br/>fast lanes"]:::prov
+    C --> L["Mistral · DeepSeek · Together<br/>open models"]:::prov
+    C --> M["Ollama<br/>local, no key"]:::prov
+    D --> H["Gemma · Llama · Qwen<br/>Mistral · Nemotron · ..."]:::models
+    H --> I["Answers flow back<br/>to the agent"]:::agent
     E --> I
     F --> I
     G --> I
     L --> I
     M --> I
-    B -.-> J["Guardrails<br/>free-tier by default<br/>paid needs --allow-paid"]
-    B -.-> K["Threads & usage log<br/><i>~/.config/llm-junction/</i>"]
+    B -.-> J["Guardrails<br/>free-tier by default<br/>paid needs --allow-paid"]:::side
+    B -.-> K["Threads & usage log<br/><i>~/.config/llm-junction/</i>"]:::side
+
+    classDef agent fill:#0a1628,stroke:#22d3ee,stroke-width:2px,color:#e6f7ff
+    classDef core fill:#083344,stroke:#22d3ee,stroke-width:2px,color:#ffffff
+    classDef prov fill:#0e2a3f,stroke:#38bdf8,stroke-width:1.5px,color:#e6f7ff
+    classDef models fill:#123a5c,stroke:#7dd3fc,stroke-width:1.5px,color:#e6f7ff
+    classDef side fill:#1e293b,stroke:#f59e0b,stroke-width:1.5px,color:#fef3c7
 ```
 
 ## Setup
