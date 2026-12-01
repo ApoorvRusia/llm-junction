@@ -74,24 +74,31 @@ at call time, so the whole board can be wired before any account exists.
 ## How it works
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'lineColor': '#22d3ee', 'fontSize': '15px'}}}%%
 flowchart TD
-    A["Agent or system<br/><i>no direct access to other LLMs</i>"] --> B["<b>LLM Junction</b><br/>junction CLI"]
-    B --> C["Provider registry<br/><i>providers.json</i>"]
-    C --> D["OpenRouter<br/>300+ models"]
-    C --> E["xAI · OpenAI<br/>Grok · GPT"]
-    C --> F["Google AI Studio<br/>Gemini · Gemma"]
-    C --> G["Groq · Cerebras · SambaNova<br/>fast lanes"]
-    C --> L["Mistral · DeepSeek · Together<br/>open models"]
-    C --> M["Ollama<br/>local, no key"]
-    D --> H["Gemma · Llama · Qwen<br/>Mistral · Nemotron · ..."]
-    H --> I["Answers flow back<br/>to the agent"]
+    A["Agent or system<br/><i>no direct access to other LLMs</i>"]:::agent --> B["<b>LLM Junction</b><br/>junction CLI"]:::core
+    B --> C["Provider registry<br/><i>providers.json</i>"]:::core
+    C --> D["OpenRouter<br/>300+ models"]:::prov
+    C --> E["xAI · OpenAI<br/>Grok · GPT"]:::prov
+    C --> F["Google AI Studio<br/>Gemini · Gemma"]:::prov
+    C --> G["Groq · Cerebras · SambaNova<br/>fast lanes"]:::prov
+    C --> L["Mistral · DeepSeek · Together<br/>open models"]:::prov
+    C --> M["Ollama<br/>local, no key"]:::prov
+    D --> H["Gemma · Llama · Qwen<br/>Mistral · Nemotron · ..."]:::models
+    H --> I["Answers flow back<br/>to the agent"]:::agent
     E --> I
     F --> I
     G --> I
     L --> I
     M --> I
-    B -.-> J["Guardrails<br/>free-tier by default<br/>paid needs --allow-paid"]
-    B -.-> K["Threads & usage log<br/><i>~/.config/llm-junction/</i>"]
+    B -.-> J["Guardrails<br/>free-tier by default<br/>paid needs --allow-paid"]:::side
+    B -.-> K["Threads & usage log<br/><i>~/.config/llm-junction/</i>"]:::side
+
+    classDef agent fill:#0a1628,stroke:#22d3ee,stroke-width:2px,color:#e6f7ff
+    classDef core fill:#083344,stroke:#22d3ee,stroke-width:2px,color:#ffffff
+    classDef prov fill:#0e2a3f,stroke:#38bdf8,stroke-width:1.5px,color:#e6f7ff
+    classDef models fill:#123a5c,stroke:#7dd3fc,stroke-width:1.5px,color:#e6f7ff
+    classDef side fill:#1e293b,stroke:#f59e0b,stroke-width:1.5px,color:#fef3c7
 ```
 
 ## Setup
